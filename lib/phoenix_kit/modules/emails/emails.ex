@@ -119,11 +119,11 @@ defmodule PhoenixKit.Modules.Emails do
 
   require Logger
 
-  # See aws_ses_credentials/0's comment for why this exists.
   # Read from mix.exs at compile time, so `version/0` can never drift from the
   # published package version (it used to be a hardcoded "0.1.0").
   @version Mix.Project.config()[:version]
 
+  # See aws_ses_credentials/0's comment for why this exists.
   @aws_credentials_cache_name :emails_aws_credentials
   @aws_credentials_cache_ttl_ms 60_000
 
@@ -1999,7 +1999,11 @@ defmodule PhoenixKit.Modules.Emails do
 
   @aws_tracking_prefix "aws_tracking:"
 
-  @aws_tracking_fields ~w(queue_url dlq_url queue_arn sns_topic_arn configuration_set region)
+  @aws_tracking_fields ~w(queue_url dlq_url queue_arn sns_topic_arn configuration_set region track_opens_and_clicks)
+
+  # Fields that say something about an account without being part of its
+  # pipeline: where it lives, and a choice Setup Infrastructure applies.
+  @aws_tracking_non_pipeline_fields ~w(region track_opens_and_clicks)
 
   @doc """
   The per-account SES/SQS tracking pipeline for one `aws_ses` integration —
@@ -2098,7 +2102,21 @@ defmodule PhoenixKit.Modules.Emails do
   # WHERE an account lives rather than WHAT tracking pipeline it has — see
   # `seed_aws_tracking_from_legacy/0`. A function, not an attribute, only
   # because its one caller is defined earlier in the file than this.
-  defp aws_tracking_pipeline_fields, do: @aws_tracking_fields -- ["region"]
+  defp aws_tracking_pipeline_fields,
+    do: @aws_tracking_fields -- @aws_tracking_non_pipeline_fields
+
+  @doc """
+  Whether an account's tracking settings ask for SES open and click events.
+
+  The choice is the account's `track_opens_and_clicks` field (`"true"` when
+  ticked) and is applied by Setup Infrastructure, not by saving it: SES keeps
+  the event list on the event destination. Off unless ticked, because with it
+  on SES adds a tracking pixel to every message and rewrites every link
+  through its own redirect host, sign-in and password-reset links included.
+  """
+  @spec aws_tracking_opens_and_clicks?(map() | nil) :: boolean()
+  def aws_tracking_opens_and_clicks?(%{track_opens_and_clicks: "true"}), do: true
+  def aws_tracking_opens_and_clicks?(_tracking), do: false
 
   defp decode_aws_tracking(json) do
     Map.new(@aws_tracking_fields, fn field ->
@@ -2450,24 +2468,30 @@ defmodule PhoenixKit.Modules.Emails do
   """
   def process_webhook_event(webhook_data) when is_map(webhook_data) do
     if enabled?() and ses_events_enabled?() do
-      case extract_message_id(webhook_data) do
-        nil ->
-          {:error, :message_id_not_found}
-
-        message_id ->
-          case get_log_by_message_id(message_id) do
-            {:error, :not_found} ->
-              {:error, :email_log_not_found}
-
-            {:ok, email_log} ->
-              process_event_for_log(email_log, webhook_data)
-
-            {:error, reason} ->
-              {:error, reason}
-          end
-      end
+      # Hard bounces and spam complaints blocklist the recipient here too, the
+      # same as on the SQS and Brevo paths.
+      SQSProcessor.with_blocklisting(webhook_data, fn -> record_webhook_event(webhook_data) end)
     else
       {:ok, :skipped}
+    end
+  end
+
+  defp record_webhook_event(webhook_data) do
+    case extract_message_id(webhook_data) do
+      nil ->
+        {:error, :message_id_not_found}
+
+      message_id ->
+        case get_log_by_message_id(message_id) do
+          {:error, :not_found} ->
+            {:error, :email_log_not_found}
+
+          {:ok, email_log} ->
+            process_event_for_log(email_log, webhook_data)
+
+          {:error, reason} ->
+            {:error, reason}
+        end
     end
   end
 

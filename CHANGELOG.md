@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.10.0 - 2026-11-15
+
+Works on PhoenixKit 3.5.0 as before; tested against 3.6.0. No migration. The IAM policies and the open/click choice below appear on PhoenixKit 3.6.0 and later (`PhoenixKit.AWS.IamPolicy`, `SESv2.event_types/1`); on 3.5.x the panel shows what it did.
+
+### Added
+
+- **Each Amazon SES account shows the IAM policies its key needs.** Under Delivery Event Tracking, an account has "IAM policies for this account's key": the setup policy (attach before Setup Infrastructure) and the running policy (replace it with this afterwards), each with a Copy button. Before the setup the resource names come from the project title; after it, from what the setup saved, so an account set up under an earlier title gets a policy that matches its queues. The success message of the setup says the key can now be narrowed.
+- **"Track opens and clicks" per account**, off unless ticked. With it on, SES adds a tracking pixel to every message and rewrites every link through its own redirect address, sign-in and password-reset links included. Saving records the choice and Setup Infrastructure applies it in AWS, to a new event destination or an existing one. ⚠️ An account set up earlier tracks opens and clicks in AWS although its box shows unticked; run the setup once to bring AWS in line with the box.
+- `mix.exs` takes `PHOENIX_KIT_PATH`, so the suite can run against a local core checkout, as the other modules' suites do.
+
+### Changed
+
+- The project name the AWS resources are named from is core's (`InfrastructureSetup.project_name/0`) where core has it; this package's own copy stays for older cores.
+- When AWS refuses the poller's read of a queue, the log now says what that means: the key needs the running policy, and where it is shown.
+- The poller's log names the settings page "Emails Transactional", as core does.
+
+- Dependencies updated: `mix.lock` now resolves PhoenixKit 3.6.0 and `phoenix_kit_templates` 0.2.5, and no longer carries `ex_aws_ec2` (dropped by core 3.6.0).
+
+### Fixed
+
+- **On PhoenixKit 3.5.x, a project title with no ASCII letter or digit** (e.g. "Фотки") no longer names the AWS resources `-email-queue`, `-emailing`: this package's copy of the project name falls back to `myapp`, as core 3.6.0's `InfrastructureSetup.project_name/1` does. On 3.6.0 core's own function is used.
+- Translations: four Estonian and Russian strings the catalogue served with another message's text (the S3 archive errors and the retired-template note), and one untranslated Estonian sentence.
+
+## 0.9.0 - 2026-11-14
+
+Needs PhoenixKit 3.5.0. No migration.
+
+### Fixed
+
+- **Spam complaints now add the recipient to the blocklist**, with reason `complaint`, the same way hard bounces do. SES complaints and Brevo `spam` events were recorded but the address stayed mailable. A `not-spam` report does not block.
+- **The SNS webhook blocklists too.** Hard bounces and complaints arriving over the HTTP webhook (`Emails.process_webhook_event/1`) never reached the blocklist; only the SQS and Brevo paths did.
+- **The SNS webhook records SES events again.** SES publishes event types capitalized (`Bounce`, `Delivery`, `DeliveryDelay`); the webhook parser matched only lowercase, so every real event was refused as `unknown`.
+- **Removing an address from the blocklist sticks.** A replayed bounce or complaint (a redelivered SQS message, a Brevo re-poll, "sync status" on the email) put the address back and overwrote the entry's reason and expiry. An event already recorded for the email no longer touches the blocklist.
+- `SQSProcessor.process_email_event/1` no longer raises `CaseClauseError` when the module is off or the event has no message id. It returns `{:error, :system_disabled}` (nothing is recorded or blocklisted) or `{:error, :invalid_message_id}`.
+- `PhoenixKit.Modules.Emails.version/0` returns the package version. It returned `"0.1.0"` whatever was installed.
+
+### Changed
+
+- **Core pin is `>= 3.5.0 and < 4.0.0`** (was `>= 3.0.0`). The fallbacks for cores without `PhoenixKit.Email.Layout` are gone: `mix phoenix_kit_emails.templates.export --html auto` is always `body`, and `TemplateExport.Body.local_document?/1` is removed.
+- Dependency updates.
+
 ## 0.8.0 - 2026-11-11
 
 ### Removed
