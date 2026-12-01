@@ -18,6 +18,7 @@ defmodule PhoenixKit.Modules.Emails.CodeReviewIntegrationTest do
 
   use PhoenixKitEmails.DataCase, async: false
 
+  alias PhoenixKit.ModuleRegistry
   alias PhoenixKit.Modules.Emails
   alias PhoenixKit.Modules.Emails.Log
   alias PhoenixKit.Modules.Emails.Metrics
@@ -45,27 +46,18 @@ defmodule PhoenixKit.Modules.Emails.CodeReviewIntegrationTest do
     Code.eval_quoted(Routes.generate("/phoenix_kit"), [], __ENV__)
   end
 
+  setup_all do
+    # Export permissions consult the registry. Keep it alive through each
+    # test's on_exit callbacks when the host application hasn't started it.
+    unless Process.whereis(ModuleRegistry), do: start_supervised!(ModuleRegistry)
+    :ok
+  end
+
   setup do
     {:ok, _} = Emails.enable_system()
     Settings.update_boolean_setting("webhook_verify_sns_signature", false)
     Settings.update_boolean_setting("webhook_check_aws_ip", false)
     Settings.update_boolean_setting("webhook_rate_limit_enabled", false)
-    # Make "emails" appear in `Permissions.enabled_module_keys/0` so the
-    # export controller's module-permission plug can pass in this bare router
-    # (in a host app the registry runs and discovery registers the module at
-    # boot; the test app does not start it). The GenServer is linked to the
-    # test process, so it dies with the test — nothing to stop.
-    unless GenServer.whereis(PhoenixKit.ModuleRegistry) do
-      PhoenixKit.ModuleRegistry.start_link()
-    end
-
-    PhoenixKit.ModuleRegistry.register(PhoenixKit.Modules.Emails)
-
-    on_exit(fn ->
-      if GenServer.whereis(PhoenixKit.ModuleRegistry) do
-        PhoenixKit.ModuleRegistry.unregister(PhoenixKit.Modules.Emails)
-      end
-    end)
 
     :ok
   end
@@ -184,6 +176,15 @@ defmodule PhoenixKit.Modules.Emails.CodeReviewIntegrationTest do
   ## --- Export routes dispatch to real actions ---
 
   describe "export routes" do
+    setup do
+      unless Emails in ModuleRegistry.all_modules() do
+        :ok = ModuleRegistry.register(Emails)
+        on_exit(fn -> ModuleRegistry.unregister(Emails) end)
+      end
+
+      :ok
+    end
+
     test "logs export does not 500 on a missing action (redirects unauthenticated to /admin)" do
       conn = get_export("/phoenix_kit/emails/export/logs/csv")
       # No admin scope in this bare router -> the module-permission plug

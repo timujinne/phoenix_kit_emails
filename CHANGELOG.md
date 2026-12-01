@@ -10,6 +10,14 @@
 - The `<style>` blocks of the e-mail bodies are unchanged: a message is not a page, and a mail client does not apply the host's policy.
 - New `test/csp_inline_tags_test.exs` fails on an inline handler, or an inline `<script>`/`<style>` without a nonce, in `lib/`.
 
+### Changed
+
+- Dependencies updated: `mix.lock` now resolves PhoenixKit **3.10.0** (was 3.7.0 at 0.10.1; the core pin stays `>= 3.5.0 and < 4.0.0`) along with `ecto` 3.15.0, `ecto_sql` 3.15.0, `ex_aws` 2.8.3, `ex_aws_s3` 2.6.1, `phoenix_kit_templates` 0.2.6, and the usual transitive bumps (eqrcode, etcher, fresco, h2, hackney, leaf, wax_, webtransport, …).
+
+### Security
+
+- Dependency updates for security advisories: `db_connection` 2.10.3 (EEF-CVE-2026-133555), `mdex` 0.15.0 with `mdex_native` 0.3.5.
+
 ## 0.10.1 - 2026-11-23
 
 No migration. Fixes found in a full post-0.10.0 code review (see `dev_docs/reports/2026-11-20-post-release-code-review.md`), plus a follow-up review pass over those fixes.
